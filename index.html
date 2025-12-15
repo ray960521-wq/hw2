@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>附近美食雷達 Pro | 吃喝玩樂一站搞定</title>
+    <style>
+        :root {
+            --primary-color: #ff9f43;
+            --secondary-color: #2e86de;
+            --accent-color: #ee5253;
+            --bg-color: #f8f9fa;
+            --text-color: #2d3436;
+            --sidebar-width: 380px;
+            --transition-speed: 0.3s;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; height: 100vh; overflow: hidden; display: flex; color: var(--text-color); background: var(--bg-color); }
+
+        /* --- Layout: Sidebar & Map --- */
+        #app-container { display: flex; width: 100%; height: 100%; position: relative; }
+        
+        .sidebar {
+            width: var(--sidebar-width);
+            background: white;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.1);
+            z-index: 100;
+            transition: transform var(--transition-speed) ease, width var(--transition-speed) ease;
+            position: relative;
+            flex-shrink: 0;
+        }
+
+        .sidebar.collapsed {
+            transform: translateX(-100%);
+            width: 0;
+            overflow: hidden;
+        }
+
+        .map-wrapper {
+            flex-grow: 1;
+            position: relative;
+            background: #e5e5e5;
+            transition: width var(--transition-speed);
+        }
+
+        #google-map { width: 100%; height: 100%; position: relative; }
+
+        /* Map Placeholder */
+        .map-placeholder {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            background: #f0f2f5; color: #666; text-align: center; padding: 20px;
+            z-index: 10;
+        }
+        .map-error-state { background: #ffebee; color: #c0392b; }
+
+        /* --- Sidebar Components --- */
+        .sidebar-header {
+            padding: 15px;
+            background: var(--primary-color);
+            color: white;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .app-title { font-size: 1.2rem; font-weight: bold; display: flex; align-items: center; gap: 8px; }
+        .close-sidebar-btn { background: none; border: none; color: white; font-size: 1.2rem; cursor: pointer; }
+
+        /* Tabs */
+        .nav-tabs { display: flex; background: #fff; border-bottom: 1px solid #eee; overflow-x: auto; }
+        .tab-btn {
+            flex: 1; min-width: 60px;
+            padding: 12px 5px;
+            border: none; background: none;
+            font-size: 0.9rem; color: #888;
+            cursor: pointer; text-align: center;
+            border-bottom: 3px solid transparent;
+            transition: 0.2s;
+            white-space: nowrap;
+        }
+        .tab-btn.active { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: bold; }
+
+        /* Content Area */
+        .sidebar-content { flex: 1; overflow-y: auto; padding: 15px; position: relative; }
+        .tab-pane { display: none; animation: fadeIn 0.3s; }
+        .tab-pane.active { display: block; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Inputs & Buttons */
+        .search-box { margin-bottom: 15px; }
+        input[type="text"], input[type="password"], input[type="number"], select, textarea {
+            width: 100%; padding: 12px; border: 2px solid #eee; border-radius: 10px; font-size: 1rem; transition: 0.3s; margin-bottom: 10px; box-sizing: border-box; font-family: inherit;
+        }
+        input:focus, select:focus, textarea:focus { border-color: var(--primary-color); outline: none; }
+        
+        .action-btn {
+            width: 100%; padding: 12px; border: none; border-radius: 10px;
+            background: var(--primary-color); color: white; font-weight: bold; font-size: 1rem;
+            cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: 0.2s;
+        }
+        .action-btn:active { transform: scale(0.98); }
+        .action-btn.secondary { background: var(--secondary-color); margin-top: 10px; }
+        .action-btn.game-btn { background: var(--accent-color); margin: 15px 0; }
+        .action-btn.gray { background: #95a5a6; }
+        .action-btn.nav-btn { background: #4285F4; margin-top: 8px; font-size: 0.9rem; padding: 8px; }
+        .action-btn.stop-nav { background: #e74c3c; margin-bottom: 15px; }
+
+        /* Links */
+        .api-link { font-size: 0.85rem; color: var(--secondary-color); text-decoration: none; margin-left: 5px; }
+        .api-link:hover { text-decoration: underline; }
+
+        /* Quick Tags */
+        .tags-container { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 10px; -ms-overflow-style: none; scrollbar-width: none; }
+        .tags-container::-webkit-scrollbar { display: none; }
+        .tag {
+            padding: 6px 12px; background: #f1f1f1; border-radius: 20px; font-size: 0.85rem; color: #555; cursor: pointer; white-space: nowrap; transition: 0.2s;
+        }
+        .tag:hover, .tag.active { background: var(--primary-color); color: white; }
+
+        /* Results List - Enhanced */
+        .result-card {
+            background: white; border: 1px solid #eee; border-radius: 12px; padding: 12px; margin-bottom: 12px;
+            cursor: pointer; transition: 0.2s; display: flex; gap: 12px; align-items: flex-start;
+        }
+        .result-card:hover { border-color: var(--primary-color); box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        
+        .place-img {
+            width: 80px; height: 80px; border-radius: 8px; object-fit: cover; background: #eee; flex-shrink: 0;
+        }
+        .place-content { flex: 1; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+        .place-name { font-weight: bold; font-size: 1rem; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .place-meta { font-size: 0.85rem; color: #666; display: flex; align-items: center; gap: 8px; }
+        .rating { color: #f1c40f; font-weight: bold; }
+        .price-level { color: #2ecc71; font-weight: bold; }
+        .open-status { font-size: 0.8rem; padding: 2px 6px; border-radius: 4px; background: #eee; color: #666; }
+        .open-status.open { background: #e8f5e9; color: #2e7d32; }
+        .open-status.closed { background: #ffebee; color: #c62828; }
+        .place-address { font-size: 0.8rem; color: #999; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        
+        /* Select */
+        select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ccc; margin-bottom: 10px; font-size: 1rem; background: #fff; }
+
+        /* Loading */
+        .loading { text-align: center; color: #888; padding: 20px; display: none; }
+        .loading span { display: block; font-size: 2rem; animation: bounce 1s infinite; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+        /* Directions Panel */
+        #directions-panel {
+            background: #f8f9fa; padding: 10px; border-radius: 8px; max-height: 400px; overflow-y: auto; font-size: 0.9rem;
+        }
+        .adp-warnbox { display: none; }
+
+        /* Itinerary Timeline */
+        .timeline { position: relative; padding-left: 20px; border-left: 2px solid #ddd; margin-left: 10px; padding-bottom: 10px; }
+        .timeline-header { font-weight: bold; color: var(--secondary-color); margin-top: 20px; margin-bottom: 10px; background: #e3f2fd; padding: 8px; border-radius: 5px; }
+        .timeline-item { margin-bottom: 25px; position: relative; }
+        .timeline-item::before { content: ''; position: absolute; left: -26px; top: 5px; width: 12px; height: 12px; background: var(--primary-color); border-radius: 50%; border: 3px solid white; box-shadow: 0 0 0 1px #ddd; }
+        .time-label { font-size: 0.9rem; color: #555; margin-bottom: 5px; font-weight: bold; display: block; }
+        .distance-tag { font-size: 0.75rem; background: #eee; padding: 2px 6px; border-radius: 10px; color: #666; margin-left: 5px; }
+
+        /* Floating Toggle Button */
+        .toggle-sidebar-float {
+            position: absolute; top: 20px; left: 20px; z-index: 90;
+            background: white; width: 45px; height: 45px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2); cursor: pointer;
+            border: none; font-size: 1.5rem; color: #333;
+            transition: transform 0.3s;
+        }
+        .sidebar:not(.collapsed) ~ .map-wrapper .toggle-sidebar-float { transform: translateX(-150%); }
+
+        /* Geolocation Button */
+        .geo-btn {
+            position: absolute; bottom: 20px; right: 60px; z-index: 90; /* Right next to Google controls */
+            background: white; width: 40px; height: 40px; border-radius: 2px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.3); cursor: pointer;
+            border: none; font-size: 1.5rem; color: #666;
+        }
+        .geo-btn:hover { color: #333; }
+
+        /* --- Game Modals --- */
+        .modal-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); z-index: 1000;
+            display: none; align-items: center; justify-content: center;
+        }
+        .game-modal {
+            background: white; width: 90%; max-width: 400px; border-radius: 20px;
+            padding: 20px; text-align: center; position: relative;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3); animation: popIn 0.3s;
+        }
+        @keyframes popIn { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .close-game { position: absolute; top: 10px; right: 15px; font-size: 1.5rem; cursor: pointer; color: #888; }
+        
+        /* Game Specifics */
+        canvas#wheelCanvas { width: 100%; max-width: 300px; height: auto; margin: 10px auto; }
+        .blind-box-container { display: flex; justify-content: space-around; margin: 20px 0; }
+        .blind-box { font-size: 3rem; cursor: pointer; transition: 0.3s; }
+        .blind-box:hover { transform: scale(1.1) rotate(10deg); }
+        .compass-circle { width: 200px; height: 200px; border: 5px solid #333; border-radius: 50%; margin: 20px auto; position: relative; background: conic-gradient(from 0deg, #eee 0%, #fff 100%); }
+        .compass-needle { width: 4px; height: 90px; background: red; position: absolute; top: 10px; left: 50%; transform-origin: bottom center; transform: translateX(-50%) rotate(0deg); transition: transform 2s cubic-bezier(0.1, 0, 0.3, 1); }
+
+        /* Memory Game CSS */
+        .memory-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
+        .memory-card { 
+            aspect-ratio: 1; background: transparent; border-radius: 8px; cursor: pointer; 
+            position: relative; perspective: 1000px;
+        }
+        .memory-card-inner {
+            position: relative; width: 100%; height: 100%; text-align: center; transition: transform 0.6s; transform-style: preserve-3d;
+        }
+        .memory-card.flipped .memory-card-inner { transform: rotateY(180deg); }
+        .memory-card-front, .memory-card-back {
+            position: absolute; width: 100%; height: 100%; -webkit-backface-visibility: hidden; backface-visibility: hidden;
+            display: flex; align-items: center; justify-content: center; font-size: 2rem; border-radius: 8px; border: 2px solid #ddd;
+        }
+        .memory-card-front { background-color: #eee; color: #555; }
+        .memory-card-back { background-color: white; transform: rotateY(180deg); border-color: var(--primary-color); }
+
+        @media (max-width: 768px) {
+            .sidebar { width: 100%; position: absolute; height: 60%; bottom: 0; top: auto; border-radius: 20px 20px 0 0; transform: translateY(0); }
+            .sidebar.collapsed { transform: translateY(100%); width: 100%; }
+            .toggle-sidebar-float { top: 20px; left: 20px; }
+            #app-container { flex-direction: column; }
+            .map-wrapper { height: 100%; width: 100%; }
+            .geo-btn { bottom: 120px; right: 10px; } /* Adjust for mobile */
+        }
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="app-title">🧭 附近美食雷達 Pro</div>
+            <button class="close-sidebar-btn" onclick="toggleSidebar()">✖</button>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <nav class="nav-tabs">
+            <button class="tab-btn active" id="btn-food" onclick="switchTab('food')">🍜 美食</button>
+            <button class="tab-btn" id="btn-attraction" onclick="switchTab('attraction')">🎡 景點</button>
+            <button class="tab-btn" id="btn-transport" onclick="switchTab('transport')">🚌 交通</button>
+            <button class="tab-btn" id="btn-itinerary" onclick="switchTab('itinerary')">📅 行程</button>
+            <button class="tab-btn" id="btn-settings" onclick="switchTab('settings')">⚙️ 設定</button>
+        </nav>
+
+        <div class="sidebar-content">
+            
+            <!-- Tab: Food / Attraction -->
+            <div id="tab-search" class="tab-pane active">
+                <div id="api-warning" style="display:none; background:#fff3cd; color:#856404; padding:10px; border-radius:8px; margin-bottom:15px; font-size:0.9rem;">
+                    ⚠️ 尚未設定 Google API Key，地圖無法顯示。
+                    <button onclick="switchTab('settings')" style="margin-top:5px; background:#856404; color:white; border:none; padding:5px 10px; border-radius:5px; cursor:pointer;">前往設定</button>
+                </div>
+
+                <div class="search-box">
+                    <input type="text" id="mainInput" placeholder="想找什麼？(例如: 水餃)...">
+                    <div class="tags-container" id="quickTags"></div>
+                    <button class="action-btn" onclick="handleSearch()"><span>🔍 開始搜尋</span></button>
+                    <button class="action-btn game-btn" id="gameBtn" onclick="openGameModal()"><span>🎮 幫我決定！(開啟小遊戲)</span></button>
+                </div>
+
+                <div class="loading" id="loadingSpinner"><span>🍔</span><p>雷達掃描中...</p></div>
+                <div id="resultsList">
+                    <div style="text-align: center; color: #888; margin-top: 30px;">請輸入關鍵字或點擊標籤開始探索</div>
+                </div>
+            </div>
+
+            <!-- Tab: Transport (Dual Source) -->
+            <div id="tab-transport" class="tab-pane">
+                <h3>🚌 附近交通站牌</h3>
+                <label style="font-size:0.9rem; color:#555;">資料來源：</label>
+                <select id="transportSource">
+                    <option value="google">Google Maps (全球通用)</option>
+                    <option value="tdx">TDX 運輸資料 (台灣/需CORS)</option>
+                </select>
+                <button class="action-btn secondary" onclick="findTransport()">重新整理附近站牌</button>
+                <div id="transportList" style="margin-top: 15px;"></div>
+            </div>
+
+            <!-- Tab: Itinerary (Enhanced Inputs) -->
+            <div id="tab-itinerary" class="tab-pane">
+                <h3>📅 智慧行程規劃</h3>
+                <p style="color:#666; font-size:0.9rem;">填寫需求，AI 將為您生成專屬行程。</p>
+                
+                <div class="itinerary-inputs" style="background: #f9f9f9; padding: 15px; border-radius: 10px; margin: 15px 0; border: 1px solid #eee;">
+                    <div style="display:flex; gap:10px;">
+                        <div style="flex:1;">
+                            <label style="font-size:0.9rem; font-weight:bold; color:#555;">人數</label>
+                            <input type="number" id="itineraryPeople" value="2" min="1">
+                        </div>
+                        <div style="flex:1;">
+                            <label style="font-size:0.9rem; font-weight:bold; color:#555;">玩幾天</label>
+                            <input type="number" id="itineraryDays" value="1" min="1" max="5">
+                        </div>
+                    </div>
+
+                    <label style="display:block; margin-top:10px; font-size:0.9rem; font-weight:bold; color:#555;">交通方式 (影響搜尋範圍)</label>
+                    <select id="itineraryTransport">
+                        <option value="walking">🚶 步行 (半徑 1km)</option>
+                        <option value="scooter">🛵 機車 (半徑 3km)</option>
+                        <option value="driving">🚗 開車 (半徑 5km)</option>
+                    </select>
+
+                    <label style="display:block; margin-top:10px; font-size:0.9rem; font-weight:bold; color:#555;">其他必要需求 (飲食/偏好)</label>
+                    <textarea id="itineraryOther" rows="2" placeholder="例如：素食、想要室內景點、不吃辣..."></textarea>
+                </div>
+
+                <button class="action-btn game-btn" onclick="generateItinerary()">✨ 生成行程</button>
+                <div id="itineraryContent" style="margin-top:20px;"></div>
+            </div>
+
+            <!-- Tab: Directions -->
+            <div id="tab-directions" class="tab-pane">
+                <h3>🚗 導航中</h3>
+                <button class="action-btn stop-nav" onclick="stopNavigation()">❌ 結束導航</button>
+                <div id="directions-panel"></div>
+            </div>
+
+            <!-- Tab: Settings -->
+            <div id="tab-settings" class="tab-pane">
+                <h3>🔧 API 設定中心</h3>
+                <div style="margin-bottom:15px;">
+                    <label style="font-weight:bold;">Google Maps API Key</label>
+                    <a href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" class="api-link">🔗 取得</a>
+                    <input type="password" id="keyGoogleMaps" placeholder="請輸入 Key (AIzaSy...)">
+                </div>
+                <div style="margin-bottom:15px;">
+                    <label style="font-weight:bold;">Google General API Key</label>
+                    <input type="password" id="keyGoogleGeneral" placeholder="選填">
+                </div>
+                <div style="margin-bottom:15px;">
+                    <label style="font-weight:bold;">TDX Client ID</label>
+                    <input type="text" id="keyTdxId" placeholder="TDX Client ID (選填)">
+                </div>
+                <div style="margin-bottom:15px;">
+                    <label style="font-weight:bold;">TDX Client Secret</label>
+                    <input type="password" id="keyTdxSecret" placeholder="TDX Client Secret (選填)">
+                </div>
+                <button class="action-btn" onclick="saveKeys()">💾 儲存並重新載入</button>
+                <button class="action-btn gray" onclick="clearKeys()" style="margin-top:10px;">🗑️ 清除所有設定</button>
+                <hr style="margin: 20px 0; border-top:1px solid #eee;">
+                <h3>💬 意見回饋</h3>
+                <form action="https://formspree.io/f/mnnerzkz" method="POST" target="_blank" style="display:flex; flex-direction:column; gap:10px;">
+                    <input type="email" name="email" placeholder="您的 Email (選填)">
+                    <textarea name="message" rows="3" placeholder="遇到 Bug 或有新點子？" style="padding:10px; border:2px solid #eee; border-radius:10px; width:100%; box-sizing:border-box;"></textarea>
+                    <button type="submit" class="action-btn secondary">送出建議</button>
+                </form>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Map Area -->
+    <main class="map-wrapper">
+        <button class="toggle-sidebar-float" onclick="toggleSidebar()">☰</button>
+        <button class="geo-btn" onclick="locateUser()" title="定位到我的位置">⌖</button>
+        <div id="google-map">
+            <div class="map-placeholder"><h2>🗺️ 地圖準備中...</h2><p>若長時間未顯示，請檢查右側「⚙️ 設定」中的 API Key。</p></div>
+        </div>
+    </main>
+
+</div>
+
+<!-- Games Modal -->
+<div class="modal-overlay" id="gameModal">
+    <div class="game-modal">
+        <div class="close-game" onclick="closeGameModal()">×</div>
+        <h2 id="gameTitle">小遊戲</h2>
+        <div id="gameContent"></div>
+    </div>
+</div>
+
+<script>
+    const STATE = { mode: 'food', currentPos: null, results: [], map: null, markers: [], infoWindow: null, directionsService: null, directionsRenderer: null, usedPlaceIds: new Set() };
+
+    window.onload = function() { 
+        loadKeys(); 
+        initUI(); 
+        const k = localStorage.getItem('fr_google_maps'); 
+        if(k) loadGoogleMaps(k); 
+        else { 
+            alert("歡迎！請先至「設定」頁面輸入您的 Google API Key。"); 
+            switchTab('settings'); 
+            document.getElementById('api-warning').style.display='block'; 
+        } 
+    };
+
+    function loadKeys() {
+        document.getElementById('keyGoogleMaps').value = localStorage.getItem('fr_google_maps') || '';
+        document.getElementById('keyGoogleGeneral').value = localStorage.getItem('fr_google_general') || '';
+        document.getElementById('keyTdxId').value = localStorage.getItem('fr_tdxId') || '';
+        document.getElementById('keyTdxSecret').value = localStorage.getItem('fr_tdxSecret') || '';
+    }
+
+    function saveKeys() {
+        const gm = document.getElementById('keyGoogleMaps').value.trim();
+        if(!gm) return alert("請輸入 Google Maps Key");
+        localStorage.setItem('fr_google_maps', gm);
+        localStorage.setItem('fr_google_general', document.getElementById('keyGoogleGeneral').value.trim());
+        localStorage.setItem('fr_tdxId', document.getElementById('keyTdxId').value.trim());
+        localStorage.setItem('fr_tdxSecret', document.getElementById('keyTdxSecret').value.trim());
+        alert('設定已儲存！'); location.reload();
+    }
+
+    function clearKeys() { if(confirm("確定清除？")) { localStorage.clear(); location.reload(); } }
+
+    function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); setTimeout(() => { if(STATE.map) google.maps.event.trigger(STATE.map, "resize"); }, 350); }
+
+    function switchTab(name) {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        const btn = document.getElementById('btn-'+name); if(btn) btn.classList.add('active');
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        
+        let paneId = name;
+        if(['food','attraction','general'].includes(name)) { 
+            paneId = 'search';
+            STATE.mode = name; 
+            updateTagsAndPlaceholders(); 
+        }
+        
+        const pane = document.getElementById('tab-' + paneId);
+        if(pane) pane.classList.add('active');
+    }
+
+    function updateTagsAndPlaceholders() {
+        const input = document.getElementById('mainInput'); const gameBtn = document.getElementById('gameBtn'); const tagsDiv = document.getElementById('quickTags');
+        let tags = [];
+        if(STATE.mode==='food') { input.placeholder="找美食..."; tags=['水餃','珍奶','火鍋','便當']; gameBtn.innerHTML="<span>🎮 美食轉盤/盲盒</span>"; }
+        else if(STATE.mode==='attraction') { input.placeholder="找景點..."; tags=['公園','博物館','夜市']; gameBtn.innerHTML="<span>🎮 記憶翻牌/羅盤</span>"; }
+        else { input.placeholder="萬用搜..."; tags=['加油站','超商','藥局']; gameBtn.innerHTML="<span>🎮 隨機幫我選</span>"; }
+        tagsDiv.innerHTML = tags.map(t => `<div class="tag" onclick="fillAndSearch('${t}')">${t}</div>`).join('');
+    }
+
+    function fillAndSearch(txt) { document.getElementById('mainInput').value=txt; handleSearch(); }
+    function initUI() { updateTagsAndPlaceholders(); document.getElementById('mainInput').addEventListener('keypress', (e)=>{ if(e.key==='Enter') handleSearch(); }); }
+
+    window.gm_authFailure = function() { alert("Google API Key 無效！"); switchTab('settings'); };
+    function loadGoogleMaps(key) { if(window.google)return; const s=document.createElement('script'); s.src=`https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places&callback=initMap`; s.async=true; s.onerror=()=>{alert("地圖載入失敗");switchTab('settings');}; document.body.appendChild(s); }
+    
+    function setDefaultLocation(reason) { 
+        console.warn(reason); 
+        STATE.currentPos={lat:25.0330,lng:121.5654}; 
+        if(STATE.map){ 
+            STATE.map.setCenter(STATE.currentPos); 
+            // 只有在預設位置時顯示灰色
+            new google.maps.Marker({
+                position:STATE.currentPos,
+                map:STATE.map,
+                icon:{path:google.maps.SymbolPath.CIRCLE,scale:8,fillColor:"#95a5a6",fillOpacity:1,strokeWeight:2},
+                title:"預設位置"
+            }); 
+        } 
+    }
+
+    function locateUser() {
+        if(navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(p => {
+                STATE.currentPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+                STATE.map.setCenter(STATE.currentPos);
+                STATE.map.setZoom(17);
+                // Clear old user marker if needed, or just add new
+                new google.maps.Marker({
+                    position: STATE.currentPos,
+                    map: STATE.map,
+                    icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: "#4285F4", fillOpacity: 1, strokeWeight: 2, strokeColor: "white" },
+                    title: "你"
+                });
+            }, () => alert("定位失敗，請確認權限"));
+        } else {
+            alert("瀏覽器不支援");
+        }
+    }
+
+    window.initMap = function() {
+        document.querySelector('.map-placeholder').style.display='none';
+        // Default to wide view first
+        STATE.map = new google.maps.Map(document.getElementById('google-map'), { center:{lat:25.0330,lng:121.5654}, zoom:12, mapTypeControl:false });
+        STATE.infoWindow = new google.maps.InfoWindow();
+        STATE.directionsService = new google.maps.DirectionsService();
+        STATE.directionsRenderer = new google.maps.DirectionsRenderer({ map: STATE.map, panel: document.getElementById('directions-panel') });
+
+        // Try locate immediately
+        locateUser();
+    };
+
+    function handleSearch() {
+        if(!STATE.map) return alert("地圖未就緒");
+        const k = document.getElementById('mainInput').value.trim(); if(!k) return alert("請輸入關鍵字");
+        if(!STATE.currentPos) STATE.currentPos = {lat:STATE.map.getCenter().lat(), lng:STATE.map.getCenter().lng()};
+        
+        document.getElementById('loadingSpinner').style.display='block';
+        document.getElementById('resultsList').innerHTML=''; clearMarkers();
+
+        const service = new google.maps.places.PlacesService(STATE.map);
+        service.textSearch({ location:STATE.currentPos, radius:'1000', query:k }, (res, status)=>{
+            document.getElementById('loadingSpinner').style.display='none';
+            if(status===google.maps.places.PlacesServiceStatus.OK && res) {
+                STATE.results = res; renderResults(res);
+                const b = new google.maps.LatLngBounds();
+                res.forEach(p => { createMarker(p); if(p.geometry.viewport) b.union(p.geometry.viewport); else b.extend(p.geometry.location); });
+                STATE.map.fitBounds(b);
+            } else document.getElementById('resultsList').innerHTML = '<div style="text-align:center;padding:20px">找不到結果</div>';
+        });
+    }
+
+    function createMarker(place) {
+        const m = new google.maps.Marker({ map:STATE.map, position:place.geometry.location, title:place.name });
+        m.addListener("click", () => {
+            const photo = place.photos?place.photos[0].getUrl({maxWidth:200}):null;
+            const img = photo?`<img src="${photo}" style="width:100%;height:100px;object-fit:cover;border-radius:5px;">`:'';
+            STATE.infoWindow.setContent(`<div style="padding:5px;max-width:200px;">${img}<strong>${place.name}</strong><br>⭐ ${place.rating||'N/A'}<br><button onclick="startNavigation('${place.geometry.location.lat()}', '${place.geometry.location.lng()}')" class="action-btn nav-btn">🚗 網頁內導航</button></div>`);
+            STATE.infoWindow.open(STATE.map, m);
+        });
+        STATE.markers.push(m);
+    }
+    function clearMarkers() { STATE.markers.forEach(m=>m.setMap(null)); STATE.markers=[]; }
+
+    function renderResults(places) {
+        const c = document.getElementById('resultsList');
+        c.innerHTML = places.map(p => {
+            const photo = p.photos?p.photos[0].getUrl({maxWidth:150}):'https://via.placeholder.com/80?text=NoImg';
+            const open = p.opening_hours?(p.opening_hours.open_now?'營業中':'休息'):'';
+            return `<div class="result-card" onclick="focusOnPlace('${p.place_id}')">
+                <img src="${photo}" class="place-img">
+                <div class="place-content">
+                    <div class="place-name">${p.name}</div>
+                    <div class="place-meta"><span class="rating">⭐ ${p.rating||'-'}</span> <span style="color:green">${open}</span></div>
+                    <div class="place-address">${p.formatted_address}</div>
+                    <button onclick="event.stopPropagation(); startNavigation('${p.geometry.location.lat()}', '${p.geometry.location.lng()}')" class="action-btn nav-btn">🚗 導航</button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function focusOnPlace(id) { const p=STATE.results.find(x=>x.place_id===id); if(p){ STATE.map.setCenter(p.geometry.location); STATE.map.setZoom(17); } if(window.innerWidth<768) document.getElementById('sidebar').classList.add('collapsed'); }
+
+    function startNavigation(lat, lng) {
+        if(!STATE.currentPos) return alert("請先允許定位");
+        if(!STATE.directionsService) return alert("導航服務未初始化");
+        switchTab('directions');
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        document.getElementById('tab-directions').classList.add('active');
+        const request = { origin: STATE.currentPos, destination: { lat: parseFloat(lat), lng: parseFloat(lng) }, travelMode: 'DRIVING' };
+        STATE.directionsService.route(request, (result, status) => {
+            if (status === 'OK') { STATE.directionsRenderer.setDirections(result); } 
+            else { alert('導航失敗 (' + status + ')'); stopNavigation(); }
+        });
+    }
+
+    function stopNavigation() {
+        STATE.directionsRenderer.set('directions', null);
+        switchTab('food');
+        STATE.map.setZoom(15);
+        STATE.map.setCenter(STATE.currentPos);
+    }
+
+    // --- AI Itinerary Logic (Multi-day & Enhanced) ---
+    async function generateItinerary() {
+        if(!STATE.map || !STATE.currentPos) return alert("請先定位");
+        if(typeof google === 'undefined') return alert("Google API 未載入");
+
+        const container = document.getElementById('itineraryContent');
+        container.innerHTML = '<div style="text-align:center; padding:20px;">🤖 AI 正在規劃您的多日行程...<br><span style="font-size:0.8rem;color:#888;">請稍候，這可能需要幾秒鐘</span></div>';
+        
+        // Get user inputs
+        const people = document.getElementById('itineraryPeople').value;
+        const totalDays = parseInt(document.getElementById('itineraryDays').value);
+        const transport = document.getElementById('itineraryTransport').value;
+        const otherPref = document.getElementById('itineraryOther').value.trim();
+
+        let radius = '1000'; 
+        if(transport === 'scooter') radius = '3000';
+        if(transport === 'driving') radius = '5000';
+
+        const service = new google.maps.places.PlacesService(STATE.map);
+        STATE.results = []; 
+        STATE.usedPlaceIds.clear(); 
+
+        let fullItineraryHtml = '';
+
+        const searchStep = (baseKeyword, type, label, userPref) => {
+            return new Promise(resolve => {
+                const combinedKeyword = userPref ? `${baseKeyword} ${userPref}` : baseKeyword;
+                const finalKeyword = baseKeyword === '早餐店' ? '早餐店' : combinedKeyword;
+                
+                const req = { location: STATE.currentPos, radius: radius, keyword: finalKeyword, type: type };
+                
+                try {
+                    service.nearbySearch(req, (res, stat) => {
+                        if(stat==='OK' && res && res.length>0) {
+                            const available = res.filter(p => !STATE.usedPlaceIds.has(p.place_id));
+                            const pool = available.length > 0 ? available : res;
+                            const best = pool.sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,5);
+                            const pick = best[Math.floor(Math.random()*best.length)];
+                            
+                            if(pick) {
+                                STATE.usedPlaceIds.add(pick.place_id); 
+                                const dist = (google.maps.geometry.spherical.computeDistanceBetween(
+                                    new google.maps.LatLng(STATE.currentPos), pick.geometry.location
+                                ) / 1000).toFixed(1);
+                                resolve({ label, place: pick, dist });
+                            } else {
+                                resolve(null);
+                            }
+                        } else {
+                            resolve(null);
+                        }
+                    });
+                } catch(e) { console.error(e); resolve(null); }
+                setTimeout(() => resolve(null), 3000); 
+            });
+        };
+
+        // Loop for each day
+        for (let day = 1; day <= totalDays; day++) {
+            const morning = await searchStep('早餐店', 'restaurant', '09:00 活力早餐', otherPref);
+            const spot1 = await searchStep('景點', 'tourist_attraction', '10:30 上午探索', otherPref);
+            const lunch = await searchStep('午餐', 'restaurant', '12:30 在地午餐', otherPref);
+            const spot2 = await searchStep('下午茶', 'cafe', '15:00 悠閒時光', otherPref);
+            const dinner = await searchStep('晚餐', 'restaurant', '18:00 豐盛晚餐', otherPref);
+            const hotel = await searchStep('飯店 民宿', 'lodging', '21:00 住宿推薦', otherPref);
+
+            const items = [morning, spot1, lunch, spot2, dinner, hotel].filter(x=>x);
+            
+            if(items.length > 0) {
+                fullItineraryHtml += `<div class="timeline-header">📅 第 ${day} 天行程</div><div class="timeline">`;
+                items.forEach(item => {
+                    const p = item.place;
+                    const photo = p.photos?p.photos[0].getUrl({maxWidth:100}):null;
+                    const imgStyle = photo ? `background-image:url('${photo}');background-size:cover;width:50px;height:50px;border-radius:5px;flex-shrink:0;` : `display:none;`;
+                    
+                    fullItineraryHtml += `
+                        <div class="timeline-item">
+                            <span class="time-label">${item.label} <span class="distance-tag">${item.dist} km</span></span>
+                            <div class="result-card" style="margin-bottom:0; padding:10px;" onclick="focusOnPlace('${p.place_id}')">
+                                <div style="${imgStyle}"></div>
+                                <div class="place-content">
+                                    <div class="place-name">${p.name}</div>
+                                    <div class="place-meta">⭐ ${p.rating||'N/A'}</div>
+                                    <button onclick="event.stopPropagation(); startNavigation('${p.geometry.location.lat()}', '${p.geometry.location.lng()}')" class="action-btn nav-btn" style="padding:4px 8px; font-size:0.8rem; margin-top:5px; width:auto;">🚗 前往</button>
+                                </div>
+                            </div>
+                        </div>`;
+                    STATE.results.push(p);
+                });
+                fullItineraryHtml += '</div>';
+            } else {
+                fullItineraryHtml += `<div style="padding:10px; color:#666;">第 ${day} 天：找不到符合條件的地點。</div>`;
+            }
+        }
+
+        if(!fullItineraryHtml) {
+            container.innerHTML = '<div style="padding:15px;text-align:center;">找不到行程，請嘗試更換地點或條件。</div>';
+        } else {
+            container.innerHTML = `<div style="margin-bottom:15px; padding:10px; background:#e3f2fd; border-radius:8px; font-size:0.9rem;">
+                📝 <strong>行程總覽</strong><br>
+                人數：${people} 人 / 共 ${totalDays} 天<br>
+                交通：${transport === 'walking' ? '步行' : transport === 'driving' ? '開車' : '機車'}<br>
+                需求：${otherPref || '無'}
+            </div>` + fullItineraryHtml;
+        }
+    }
+
+    // --- Transport Logic ---
+    async function getTdxToken() {
+        const id = document.getElementById('keyTdxId').value; const sec = document.getElementById('keyTdxSecret').value;
+        if(!id || !sec) return null;
+        try {
+            const res = await fetch('https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token', {
+                method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:`grant_type=client_credentials&client_id=${id}&client_secret=${sec}`
+            });
+            return (await res.json()).access_token;
+        } catch(e) { console.error(e); return null; }
+    }
+
+    async function findTransport() {
+        const source = document.getElementById('transportSource').value;
+        const list = document.getElementById('transportList');
+        if(!STATE.currentPos && STATE.map) STATE.currentPos = {lat:STATE.map.getCenter().lat(), lng:STATE.map.getCenter().lng()};
+        list.innerHTML = '載入中...';
+
+        if(source === 'google') {
+            const s = new google.maps.places.PlacesService(STATE.map);
+            const req = { location:STATE.currentPos, radius:'800', type: 'transit_station' };
+            s.nearbySearch(req, (res, stat)=>{
+                if(stat===google.maps.places.PlacesServiceStatus.OK && res) {
+                    list.innerHTML = res.map(p => {
+                        return `<div class="result-card"><div style="font-size:2rem">🚏</div><div class="place-content"><div class="place-name">${p.name}</div><div class="place-address">${p.vicinity}</div><button onclick="startNavigation('${p.geometry.location.lat()}', '${p.geometry.location.lng()}')" class="action-btn nav-btn">🚗 導航</button></div></div>`;
+                    }).join('');
+                    clearMarkers(); res.forEach(createMarker);
+                } else list.innerHTML = '<div style="padding:10px;">附近 800m 無大眾運輸站牌。</div>';
+            });
+        } else {
+            const token = await getTdxToken();
+            if(!token) { list.innerHTML = "無法取得 TDX Token (可能因 CORS 阻擋)。<br>請改用 Google Maps 來源，或安裝 Allow CORS 插件測試。"; return; }
+            const url = `https://tdx.transportdata.tw/api/basic/v2/Bus/Station/NearBy?%24top=10&%24spatialFilter=nearby(${STATE.currentPos.lat}%2C${STATE.currentPos.lng}%2C500)&%24format=JSON`;
+            try {
+                const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+                const stations = await res.json();
+                if(stations.length===0) { list.innerHTML="附近無 TDX 站牌資料"; return; }
+                list.innerHTML = stations.map(s => `<div class="result-card"><div style="font-size:2rem">🇹🇼</div><div class="place-content"><div class="place-name">${s.StationName.Zh_tw}</div><div class="place-address">公車站</div></div></div>`).join('');
+            } catch(e) { list.innerHTML = `TDX 讀取失敗: ${e.message}<br>(這是瀏覽器安全限制，請切換回 Google 模式)`; }
+        }
+    }
+
+    // Games (Updated: Memory Game Fix)
+    function openGameModal() { 
+        if(STATE.results.length===0 && STATE.mode!=='attraction') { if(['food','general'].includes(STATE.mode)) return alert("請先搜尋!"); }
+        document.getElementById('gameModal').style.display='flex';
+        const content = document.getElementById('gameContent'); document.getElementById('gameTitle').innerText = STATE.mode==='food'?"美食遊戲":STATE.mode==='attraction'?"景點遊戲":"隨機遊戲";
+        if(STATE.mode==='food') content.innerHTML=`<button class="action-btn" onclick="playRoulette()">🎡 轉盤</button><button class="action-btn secondary" onclick="playBlindBox()">🎁 盲盒</button>`;
+        else if(STATE.mode==='attraction') content.innerHTML=`<button class="action-btn" onclick="playCompass()">🧭 羅盤</button><button class="action-btn secondary" onclick="playMemoryGame()">🎴 記憶翻牌</button>`;
+        else playRoulette();
+    }
+    function closeGameModal() { document.getElementById('gameModal').style.display='none'; }
+    
+    function playRoulette() { if(STATE.results.length<2) return alert("結果太少"); document.getElementById('gameContent').innerHTML='<canvas id="wheelCanvas" width="300" height="300"></canvas><button class="action-btn" onclick="spinWheel()">SPIN</button>'; drawWheel(); }
+    let wheelCtx, startAngle=0, spinTimeout, spinTime=0;
+    function drawWheel() { const c=document.getElementById("wheelCanvas"); if(!c)return; wheelCtx=c.getContext("2d"); const opt=STATE.results.slice(0,8); const arc=Math.PI*2/opt.length; wheelCtx.clearRect(0,0,300,300);
+        for(let i=0;i<opt.length;i++){ const a=startAngle+i*arc; wheelCtx.fillStyle=i%2===0?"#ff9f43":"#feca57"; wheelCtx.beginPath(); wheelCtx.arc(150,150,140,a,a+arc); wheelCtx.lineTo(150,150); wheelCtx.fill(); wheelCtx.save(); wheelCtx.fillStyle="black"; wheelCtx.translate(150+Math.cos(a+arc/2)*100,150+Math.sin(a+arc/2)*100); wheelCtx.rotate(a+arc/2+Math.PI/2); wheelCtx.fillText(opt[i].name.substr(0,6),-20,0); wheelCtx.restore(); }
+        // Fix triangle pointer
+        wheelCtx.fillStyle="red"; 
+        wheelCtx.beginPath(); 
+        wheelCtx.moveTo(140, 5); 
+        wheelCtx.lineTo(160, 5); 
+        wheelCtx.lineTo(150, 25); 
+        wheelCtx.fill();
+    }
+    function spinWheel() { spinTime=0; rotateWheel(); }
+    function rotateWheel() { spinTime+=30; if(spinTime>=3000) { clearTimeout(spinTimeout); const opt=STATE.results.slice(0,8); const deg=startAngle*180/Math.PI+90; const idx=Math.floor((360-deg%360)/(360/opt.length)); alert(opt[idx].name); focusOnPlace(opt[idx].place_id); closeGameModal(); return; }
+        startAngle+=0.1; drawWheel(); spinTimeout=setTimeout(rotateWheel,30); }
+    function playBlindBox() { if(STATE.results.length===0)return alert("無資料"); document.getElementById('gameContent').innerHTML='<div class="blind-box-container"><div class="blind-box" onclick="openBox()">🎁</div><div class="blind-box" onclick="openBox()">🎁</div></div>'; }
+    function openBox() { const p=STATE.results[Math.floor(Math.random()*STATE.results.length)]; alert(p.name); focusOnPlace(p.place_id); closeGameModal(); }
+    function playCompass() { document.getElementById('gameContent').innerHTML='<div class="compass-circle"><div class="compass-needle" id="needle"></div></div><button class="action-btn" onclick="spinCompass()">GO</button><p id="compassText"></p>'; }
+    function spinCompass() { const d=Math.floor(Math.random()*360)+720; document.getElementById('needle').style.transform=`translateX(-50%) rotate(${d}deg)`; setTimeout(()=>{document.getElementById('compassText').innerText=`往 ${d%360} 度方向走 ${Math.floor(Math.random()*500)} 米`;},2000); }
+    
+    // Memory Game Logic (Fixed CSS)
+    function playMemoryGame() {
+        const emojis = ['🍔', '📸', '🚌', '🏨', '🍜', '🎡'];
+        const cards = [...emojis, ...emojis].sort(() => Math.random() - 0.5);
+        let html = '<div class="memory-grid">';
+        cards.forEach((emoji, idx) => {
+            html += `<div class="memory-card" id="card-${idx}" onclick="flipCard(${idx}, '${emoji}')">
+                <div class="memory-card-inner">
+                    <div class="memory-card-front">❓</div>
+                    <div class="memory-card-back">${emoji}</div>
+                </div>
+            </div>`;
+        });
+        html += '</div><p style="font-size:0.8rem;color:#888;margin-top:10px;">翻出相同圖案配對！</p>';
+        document.getElementById('gameContent').innerHTML = html;
+        STATE.flippedCards = [];
+        STATE.matchedPairs = 0;
+    }
+
+    function flipCard(idx, emoji) {
+        const card = document.getElementById(`card-${idx}`);
+        if(card.classList.contains('flipped') || STATE.flippedCards.length >= 2) return;
+        
+        card.classList.add('flipped');
+        STATE.flippedCards.push({idx, emoji});
+
+        if(STATE.flippedCards.length === 2) {
+            const [c1, c2] = STATE.flippedCards;
+            if(c1.emoji === c2.emoji) {
+                STATE.flippedCards = [];
+                STATE.matchedPairs++;
+                if(STATE.matchedPairs === 6) setTimeout(() => alert("恭喜過關！🎉"), 500);
+            } else {
+                setTimeout(() => {
+                    document.getElementById(`card-${c1.idx}`).classList.remove('flipped');
+                    document.getElementById(`card-${c2.idx}`).classList.remove('flipped');
+                    STATE.flippedCards = [];
+                }, 1000);
+            }
+        }
+    }
+</script>
+</body>
+</html>
